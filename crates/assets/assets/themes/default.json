@@ -1,0 +1,81 @@
+{
+    "$schema": "../../../../.theme-schema.json",
+    "name": "Default",
+    "author": "Mewax07",
+    "themes": [
+        {
+            "is_default": true,
+            "name": "Default Theme Dark",
+            "mode": "dark",
+            "colors": {
+                "accent.background": "#2b2b2b",
+                "accent.foreground": "#dcdcdc",
+
+                "background": "#141414",
+
+                "border": "#343434",
+
+                "foreground": "#dcdcdc",
+
+                "input.border": "#3e3e3e",
+
+                "link.foreground": "#0a0a0a",
+                "link.active.foreground": "#0a0a0a",
+                "link.hover.foreground": "#404040",
+
+                "muted.background": "#2e2e2e88",
+                "muted.foreground": "#828282",
+
+                "primary.background": "#cda869",
+                "primary.foreground": "#1e1e1e",
+
+                "scrollbar.background": "#1e1e1e00",
+                "scrollbar.thumb.background": "#3e3e3e",
+                "scrollbar.thumb.hover.background": "#a3a3a3",
+
+                "secondary.background": "#262626",
+                "secondary.active.background": "#2a2a2a",
+                "secondary.foreground": "#dcdcdc",
+                "secondary.hover.background": "#272727",
+
+                "selection.background": "#55a0fc",
+
+                "sidebar.background": "#fafafa",
+                "sidebar.foreground": "#171717",
+                "sidebar.border": "#e5e5e5",
+                "sidebar.accent.background": "#e5e5e5",
+                "sidebar.accent.foreground": "#171717",
+                "sidebar.primary.background": "#171717",
+                "sidebar.primary.foreground": "#fafafa",
+
+                "skeleton.background": "#f5f5f5",
+
+                "success.background": "#afb97a",
+                "success.foreground": "#ccd88c",
+
+                "tab.background": "#1e1e1e00",
+                "tab.active.background": "#141414",
+                "tab.active.foreground": "#dcdcdc",
+                "tab_bar.segmented.background": "#f5f5f5",
+                "tab_bar.background": "#1e1e1e",
+                "tab.foreground": "#a9a9a9",
+
+                "title_bar.background": "#191919",
+                "title_bar.border": "#262626",
+
+                "base.red": "#c06d44",
+                "base.red.light": "#de7c4c",
+                "base.green": "#afb97a",
+                "base.green.light": "#ccd88c",
+                "base.yellow": "#c2a86c",
+                "base.yellow.light": "#e2c47e",
+                "base.blue": "#44474a",
+                "base.blue.light": "#5a5e62",
+                "base.magenta": "#b4be7c",
+                "base.magenta.light": "#d0dc8e99",
+                "base.cyan": "#778385",
+                "base.cyan.light": "#8a989b"
+            }
+        }
+    ]
+}

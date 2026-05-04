@@ -1,0 +1,12 @@
+[package]
+name = "litecord-assets"
+description = "Default bundled assets for Litecord component."
+edition.workspace = true
+version.workspace = true
+
+[dependencies]
+anyhow.workspace = true
+
+gpui.workspace = true
+
+rust-embed.workspace = true

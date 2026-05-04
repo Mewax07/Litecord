@@ -1,0 +1,30 @@
+[package]
+name = "litecord-comp"
+description = "Default bundled components for Litecord."
+edition.workspace = true
+version.workspace = true
+
+[dependencies]
+litecord-assets.workspace = true
+litecord-macros.workspace = true
+
+gpui.workspace = true
+gpui_macros.workspace = true
+sum-tree.workspace = true
+
+anyhow.workspace = true
+smallvec.workspace = true
+ropey.workspace = true
+
+serde.workspace = true
+serde_json.workspace = true
+schemars.workspace = true
+
+thiserror.workspace = true
+
+regex = "1"
+unicode-segmentation = "1.13.2"
+uuid = "1.23.1"
+tree-sitter = "0.26.8"
+lsp-types = { version = "0.97.0", features = ["proposed"] }
+instant = { version = "0.1", features = ["wasm-bindgen"] }

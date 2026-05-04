@@ -1,0 +1,28 @@
+[package]
+description = "New Discord Desktop app optimized for use low RAM"
+name = "litecord"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+litecord-assets.workspace = true
+litecord-comp.workspace = true
+
+gpui.workspace = true
+gpui_platform.workspace = true
+
+anyhow.workspace = true
+
+reqwest.workspace = true
+
+serde.workspace = true
+serde_json.workspace = true
+schemars.workspace = true
+
+thiserror.workspace = true
+
+aes-gcm.workspace = true
+argon2.workspace = true
+zeroize.workspace = true
+
+dirs.workspace = true
