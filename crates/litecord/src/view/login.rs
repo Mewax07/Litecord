@@ -3,26 +3,39 @@ use gpui::{
     SharedString, Styled, Window, div, px, relative,
 };
 
-use litecord_comp::{ActiveTheme as _, Button, ButtonVariants, Input, InputState, Label, body, h_flex};
+use litecord_comp::{
+    ActiveTheme as _, Button, ButtonVariants, Input, InputState, Label, OtpInput, OtpState, Sizable, body, h_flex,
+};
 
 use crate::{
     api::{AuthResult, DiscordSession, MfaMethod, auth},
-    session::{StoredSession, save_session},
+    session::{StoredSession, get_active_session_info, list_all_sessions, load_session_by_id, save_session},
 };
 
 #[derive(Debug, Clone)]
 enum LoginScreen {
     Credentials,
-    Mfa { ticket: String, methods: Vec<MfaMethod> },
-    IpAuth { login_instance_id: String },
+    Mfa {
+        ticket: String,
+        methods: Vec<MfaMethod>,
+        selected_method: MfaMethod,
+        sms_phone: Option<String>,
+    },
+    IpAuth {
+        login_instance_id: String,
+    },
+    SwitchPin {
+        session: StoredSession,
+    },
     Loading,
 }
 
 pub struct LoginView {
     email_input_state: Entity<InputState>,
     password_input_state: Entity<InputState>,
-    pin_input_state: Entity<InputState>,
-    mfa_input_state: Entity<InputState>,
+    pin_input_state: Entity<OtpState>,
+    mfa_input_state: Entity<OtpState>,
+    switch_pin_input_state: Entity<OtpState>,
 
     screen: LoginScreen,
     error: Option<String>,
@@ -41,49 +54,15 @@ impl EventEmitter<LoginEvent> for LoginView {}
 
 impl LoginView {
     pub fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
-        let email_input_state = cx.new(|cx| {
-            InputState::new(window, cx)
-                .placeholder("Enter your email")
-                .multi_line(false)
-        });
-        let password_input_state = cx.new(|cx| {
-            InputState::new(window, cx)
-                .placeholder("Enter your password")
-                .multi_line(false)
-                .masked(true)
-        });
-        let mfa_input_state = cx.new(|cx| {
-            InputState::new(window, cx)
-                .placeholder("Enter your mfa auth code")
-                .multi_line(false)
-                .masked(true)
-        });
-        let pin_input_state = cx.new(|cx| {
-            InputState::new(window, cx)
-                .placeholder("Enter your pin code")
-                .multi_line(false)
-                .masked(true)
-        });
-
-        Self {
-            email_input_state,
-            password_input_state,
-            pin_input_state,
-            mfa_input_state,
-            screen: LoginScreen::Credentials,
-            error: None,
-            anon_client: None,
-            login_instance_id: None,
-            fingerprint: None,
-        }
-    }
-
-    pub fn new_empty(window: &mut Window, cx: &mut Context<Self>) -> Self {
         Self::with_error(None, window, cx)
     }
 
-    pub fn new_with_error(msg: String, window: &mut Window, cx: &mut Context<Self>) -> Self {
-        Self::with_error(Some(msg), window, cx)
+    pub fn new_with_active_session(window: &mut Window, cx: &mut Context<Self>) -> Self {
+        let mut view = Self::with_error(None, window, cx);
+        if let Ok(Some(session)) = get_active_session_info() {
+            view.screen = LoginScreen::SwitchPin { session };
+        }
+        view
     }
 
     fn with_error(error: Option<String>, window: &mut Window, cx: &mut Context<Self>) -> Self {
@@ -98,29 +77,63 @@ impl LoginView {
                 .multi_line(false)
                 .masked(true)
         });
-        let mfa_input_state = cx.new(|cx| {
-            InputState::new(window, cx)
-                .placeholder("Enter your mfa auth code")
-                .multi_line(false)
-                .masked(true)
-        });
-        let pin_input_state = cx.new(|cx| {
-            InputState::new(window, cx)
-                .placeholder("Enter your pin code")
-                .multi_line(false)
-                .masked(true)
-        });
+        let mfa_input_state = cx.new(|cx| OtpState::new(6, window, cx).masked(true));
+        let pin_input_state = cx.new(|cx| OtpState::new(6, window, cx).masked(true));
+        let switch_pin_input_state = cx.new(|cx| OtpState::new(6, window, cx).masked(true));
 
         Self {
             email_input_state,
             password_input_state,
             pin_input_state,
             mfa_input_state,
+            switch_pin_input_state,
             screen: LoginScreen::Credentials,
             error,
             anon_client: None,
             login_instance_id: None,
             fingerprint: None,
+        }
+    }
+
+    fn start_switch_pin(&mut self, session: StoredSession, window: &mut Window, cx: &mut Context<Self>) {
+        self.switch_pin_input_state.update(cx, |state, cx| {
+            state.set_value("", window, cx);
+        });
+        self.screen = LoginScreen::SwitchPin { session };
+        self.error = None;
+        cx.notify();
+    }
+
+    fn submit_switch_pin(&mut self, session: StoredSession, _window: &mut Window, cx: &mut Context<Self>) {
+        let pin = self.switch_pin_input_state.read(cx).value().to_string();
+
+        if pin.is_empty() {
+            self.error = Some("Please enter your PIN.".into());
+            cx.notify();
+            return;
+        }
+
+        match load_session_by_id(&session.user_id, &pin) {
+            Ok(Some(loaded)) => match DiscordSession::new(loaded.token, loaded.user_id, loaded.email) {
+                Ok(discord_session) => {
+                    cx.emit(LoginEvent::Authenticated {
+                        session: discord_session,
+                        pin,
+                    });
+                }
+                Err(e) => {
+                    self.error = Some(format!("Unable to create session client: {}", e));
+                    cx.notify();
+                }
+            },
+            Ok(None) => {
+                self.error = Some("Session not found.".into());
+                cx.notify();
+            }
+            Err(e) => {
+                self.error = Some(format!("Invalid PIN: {}", e));
+                cx.notify();
+            }
         }
     }
 
@@ -164,8 +177,97 @@ impl LoginView {
         .detach();
     }
 
+    fn switch_mfa_method(&mut self, method: MfaMethod, window: &mut Window, cx: &mut Context<Self>) {
+        if let LoginScreen::Mfa { selected_method, .. } = &mut self.screen {
+            *selected_method = method;
+        }
+        self.mfa_input_state.update(cx, |state, cx| {
+            state.set_value("", window, cx);
+        });
+        self.error = None;
+        cx.notify();
+    }
+
+    fn send_sms(&mut self, _window: &mut Window, cx: &mut Context<Self>) {
+        eprintln!(
+            "[SMS] send_sms() called, screen={:?}",
+            std::mem::discriminant(&self.screen)
+        );
+
+        let ticket = match &self.screen {
+            LoginScreen::Mfa { ticket, .. } => {
+                eprintln!("[SMS] ticket found: {ticket}");
+                ticket.clone()
+            }
+            _ => {
+                eprintln!("[SMS] ERROR: not on MFA screen, aborting");
+                return;
+            }
+        };
+
+        let client = match self.anon_client.clone() {
+            Some(c) => {
+                eprintln!("[SMS] anon_client OK");
+                c
+            }
+            None => {
+                eprintln!("[SMS] ERROR: anon_client is None");
+                self.error = Some("No active login session.".into());
+                cx.notify();
+                return;
+            }
+        };
+
+        let fingerprint = self.fingerprint.clone().unwrap_or_default();
+        eprintln!("[SMS] fingerprint present={}", !fingerprint.is_empty());
+        eprintln!("[SMS] spawning background task...");
+
+        cx.spawn(async move |view, cx| {
+            eprintln!("[SMS] background task started");
+            let result = cx
+                .background_executor()
+                .spawn(async move {
+                    eprintln!(
+                        "[SMS] calling send_sms_code (ticket={ticket}, fp_len={})",
+                        fingerprint.len()
+                    );
+                    auth::send_sms_code(&client, &fingerprint, &ticket)
+                })
+                .await;
+
+            eprintln!(
+                "[SMS] send_sms_code result: {:?}",
+                result.as_ref().map(|p| p.as_str()).map_err(|e| e.to_string())
+            );
+
+            view.update(cx, |view, cx| match result {
+                Ok(phone) => {
+                    eprintln!("[SMS] success, phone={phone}");
+                    if let LoginScreen::Mfa { sms_phone, .. } = &mut view.screen {
+                        *sms_phone = Some(phone);
+                    }
+                    view.error = None;
+                    cx.notify();
+                }
+                Err(e) => {
+                    eprintln!("[SMS] error: {e}");
+                    view.error = Some(e.to_string());
+                    cx.notify();
+                }
+            })
+            .ok();
+        })
+        .detach();
+    }
+
     fn submit_mfa(&mut self, ticket: String, _window: &mut Window, cx: &mut Context<Self>) {
         let mfa_value = self.mfa_input_state.read(cx).value();
+
+        eprintln!("[MFA] submit_mfa called");
+        eprintln!("[MFA] code value = {:?}", mfa_value.as_ref());
+        eprintln!("[MFA] code len   = {}", mfa_value.len());
+        eprintln!("[MFA] code bytes = {:?}", mfa_value.as_bytes());
+        eprintln!("[MFA] ticket     = {ticket}");
 
         if mfa_value.is_empty() {
             self.error = Some("Please enter the MFA code.".into());
@@ -173,7 +275,26 @@ impl LoginView {
             return;
         }
 
-        let client = match self.anon_client.take() {
+        let mfa_type = match &self.screen {
+            LoginScreen::Mfa { selected_method, .. } => match selected_method {
+                MfaMethod::Totp => "totp".to_string(),
+                MfaMethod::Sms => "sms".to_string(),
+                MfaMethod::Backup => "backup".to_string(),
+            },
+            _ => "totp".to_string(),
+        };
+
+        let (methods_for_error, selected_for_error, sms_phone_for_error) = match &self.screen {
+            LoginScreen::Mfa {
+                methods,
+                selected_method,
+                sms_phone,
+                ..
+            } => (methods.clone(), selected_method.clone(), sms_phone.clone()),
+            _ => (vec![], MfaMethod::Totp, None),
+        };
+
+        let client = match self.anon_client.clone() {
             Some(c) => c,
             None => {
                 self.error = Some("No active login session.".into());
@@ -184,7 +305,6 @@ impl LoginView {
 
         self.screen = LoginScreen::Loading;
         self.error = None;
-        cx.notify();
 
         let code = mfa_value.to_string();
         let email = self.email_input_state.read(cx).value().to_string();
@@ -203,7 +323,7 @@ impl LoginView {
                         &ticket_for_spawn,
                         login_instance_id.as_deref(),
                         &code,
-                        "totp",
+                        &mfa_type,
                     )
                 })
                 .await;
@@ -215,12 +335,14 @@ impl LoginView {
                         user_id: success.user_id,
                         email: email.clone(),
                     };
-                    view.finish_auth(session, cx);
+                    view.finish_login_auth(session, cx);
                 }
                 Err(error) => {
                     view.screen = LoginScreen::Mfa {
                         ticket: ticket_for_error,
-                        methods: vec![],
+                        methods: methods_for_error,
+                        selected_method: selected_for_error,
+                        sms_phone: sms_phone_for_error,
                     };
                     view.error = Some(error.to_string());
                     cx.notify();
@@ -240,16 +362,27 @@ impl LoginView {
                     user_id: success.user_id,
                     email,
                 };
-                self.finish_auth(session, cx);
+                self.finish_login_auth(session, cx);
             }
             AuthResult::MfaRequired {
                 ticket,
                 login_instance_id,
                 methods,
             } => {
-                // Reset the MFA input by replacing the entity
                 self.login_instance_id = login_instance_id;
-                self.screen = LoginScreen::Mfa { ticket, methods };
+                let selected_method = if methods.iter().any(|m| matches!(m, MfaMethod::Totp)) {
+                    MfaMethod::Totp
+                } else if methods.iter().any(|m| matches!(m, MfaMethod::Sms)) {
+                    MfaMethod::Sms
+                } else {
+                    MfaMethod::Backup
+                };
+                self.screen = LoginScreen::Mfa {
+                    ticket,
+                    methods,
+                    selected_method,
+                    sms_phone: None,
+                };
                 cx.notify();
             }
             AuthResult::IpAuthRequired { login_instance_id } => {
@@ -260,7 +393,8 @@ impl LoginView {
         }
     }
 
-    fn finish_auth(&mut self, session: StoredSession, cx: &mut Context<Self>) {
+    /// Called after a fresh credential/MFA login. Saves the session to disk then emits Authenticated.
+    fn finish_login_auth(&mut self, session: StoredSession, cx: &mut Context<Self>) {
         let pin = self.pin_input_state.read(cx).value().to_string();
 
         if let Err(e) = save_session(&session, &pin) {
@@ -295,7 +429,7 @@ impl Render for LoginView {
             LoginScreen::Credentials => {
                 let email_input = Input::new(&self.email_input_state).cleanable(true);
                 let password_input = Input::new(&self.password_input_state).cleanable(true).mask_toggle();
-                let pin_input = Input::new(&self.pin_input_state).cleanable(true).mask_toggle();
+                let pin_input = OtpInput::new(&self.pin_input_state).large();
 
                 let mut content_div = div()
                     .flex()
@@ -352,6 +486,237 @@ impl Render for LoginView {
 
                 content_div.child(login_button).into_any_element()
             }
+            LoginScreen::SwitchPin { session } => {
+                let switch_pin_input = OtpInput::new(&self.switch_pin_input_state).large();
+                let display_email = SharedString::from(session.email.clone());
+                let session_for_submit = session.clone();
+                let this = cx.weak_entity();
+                let this2 = cx.weak_entity();
+
+                let mut content_div = div()
+                    .flex()
+                    .flex_col()
+                    .gap_4()
+                    .child(
+                        div()
+                            .text_lg()
+                            .font_weight(FontWeight::BOLD)
+                            .text_color(cx.theme().accent_foreground)
+                            .child("Enter your PIN"),
+                    )
+                    .child(
+                        div()
+                            .text_sm()
+                            .text_color(cx.theme().secondary_foreground)
+                            .text_center()
+                            .child(SharedString::from(format!(
+                                "Enter the PIN to unlock the session for {}",
+                                display_email
+                            ))),
+                    )
+                    .child(
+                        div()
+                            .flex()
+                            .flex_col()
+                            .gap_1()
+                            .child(Label::new("PIN").text_center())
+                            .child(switch_pin_input),
+                    );
+
+                if let Some(msg) = error {
+                    content_div = content_div.child(
+                        div()
+                            .text_sm()
+                            .text_color(cx.theme().danger_active)
+                            .child(SharedString::from(msg)),
+                    );
+                }
+
+                let unlock_button = Button::new("unlock")
+                    .on_click(move |_, window, cx| {
+                        if let Some(view) = this.upgrade() {
+                            view.update(cx, |view, cx| {
+                                view.submit_switch_pin(session_for_submit.clone(), window, cx);
+                            });
+                        }
+                    })
+                    .label("Unlock")
+                    .primary()
+                    .w_full();
+
+                let cancel_button = Button::new("cancel_switch")
+                    .on_click(move |_, _window, cx| {
+                        if let Some(view) = this2.upgrade() {
+                            view.update(cx, |view, cx| {
+                                view.screen = LoginScreen::Credentials;
+                                view.error = None;
+                                cx.notify();
+                            });
+                        }
+                    })
+                    .label("Cancel")
+                    .secondary()
+                    .w_full();
+
+                content_div.child(unlock_button).child(cancel_button).into_any_element()
+            }
+            LoginScreen::Mfa {
+                ticket,
+                methods,
+                selected_method,
+                sms_phone,
+            } => {
+                let has_totp = methods.iter().any(|m| matches!(m, MfaMethod::Totp));
+                let has_sms = methods.iter().any(|m| matches!(m, MfaMethod::Sms));
+                let show_tabs = has_totp && has_sms;
+                let is_sms = matches!(selected_method, MfaMethod::Sms);
+                let is_totp_selected = matches!(selected_method, MfaMethod::Totp);
+                let sms_already_sent = sms_phone.is_some();
+                let can_submit = !is_sms || sms_already_sent;
+
+                let ticket_for_submit = ticket.clone();
+                let this = cx.weak_entity();
+
+                let mut content_div = div().flex().flex_col().gap_4().child(
+                    div()
+                        .text_lg()
+                        .font_weight(FontWeight::BOLD)
+                        .text_color(cx.theme().accent_foreground)
+                        .child("Two-factor authentication"),
+                );
+
+                if show_tabs {
+                    let this1 = this.clone();
+                    let totp_tab = {
+                        let btn = Button::new("tab_totp")
+                            .on_click(move |_, window, cx| {
+                                if let Some(view) = this1.upgrade() {
+                                    view.update(cx, |view, cx| {
+                                        view.switch_mfa_method(MfaMethod::Totp, window, cx);
+                                    });
+                                }
+                            })
+                            .label("Authenticator App");
+                        if is_totp_selected { btn.primary() } else { btn }
+                    };
+
+                    let this2 = this.clone();
+                    let sms_tab = {
+                        let btn = Button::new("tab_sms")
+                            .on_click(move |_, window, cx| {
+                                if let Some(view) = this2.upgrade() {
+                                    view.update(cx, |view, cx| {
+                                        view.switch_mfa_method(MfaMethod::Sms, window, cx);
+                                    });
+                                }
+                            })
+                            .label("SMS");
+                        if !is_totp_selected { btn.primary() } else { btn }
+                    };
+
+                    content_div = content_div.child(div().flex().flex_row().gap_2().child(totp_tab).child(sms_tab));
+                }
+
+                if is_sms {
+                    match sms_phone {
+                        None => {
+                            let this3 = this.clone();
+                            content_div = content_div
+                                .child(
+                                    div()
+                                        .text_sm()
+                                        .text_color(cx.theme().secondary_foreground)
+                                        .child("Click below to receive a verification code by SMS."),
+                                )
+                                .child(
+                                    Button::new("send_sms")
+                                        .on_click(move |_, window, cx| {
+                                            if let Some(view) = this3.upgrade() {
+                                                view.update(cx, |view, cx| {
+                                                    view.send_sms(window, cx);
+                                                });
+                                            }
+                                        })
+                                        .label("Send SMS code")
+                                        .primary()
+                                        .w_full(),
+                                );
+                        }
+                        Some(phone) => {
+                            let phone_msg = SharedString::from(format!("Code sent to {phone}. Check your messages."));
+                            let mfa_input = OtpInput::new(&self.mfa_input_state).large();
+                            content_div = content_div
+                                .child(
+                                    div()
+                                        .text_sm()
+                                        .text_color(cx.theme().secondary_foreground)
+                                        .child(phone_msg),
+                                )
+                                .child(
+                                    div()
+                                        .flex()
+                                        .flex_col()
+                                        .gap_1()
+                                        .child(Label::new("SMS code"))
+                                        .child(mfa_input),
+                                );
+                        }
+                    }
+                } else {
+                    let (label, description) = if matches!(selected_method, MfaMethod::Backup) {
+                        ("Backup code", "Enter one of your backup codes.")
+                    } else {
+                        (
+                            "Authentication code (TOTP)",
+                            "Open your authentication app and enter the code generated for your Discord account.",
+                        )
+                    };
+
+                    let mfa_input = OtpInput::new(&self.mfa_input_state).large();
+                    content_div = content_div
+                        .child(
+                            div()
+                                .text_sm()
+                                .text_color(cx.theme().secondary_foreground)
+                                .text_center()
+                                .child(description),
+                        )
+                        .child(
+                            div()
+                                .flex()
+                                .flex_col()
+                                .gap_1()
+                                .child(Label::new(label).text_center())
+                                .child(mfa_input),
+                        );
+                }
+
+                if let Some(msg) = error {
+                    content_div = content_div.child(
+                        div()
+                            .text_sm()
+                            .text_color(cx.theme().danger_active)
+                            .child(SharedString::from(msg)),
+                    );
+                }
+
+                if can_submit {
+                    let verify_button = Button::new("verify")
+                        .on_click(move |_, window, cx| {
+                            if let Some(view) = this.upgrade() {
+                                view.update(cx, |view, cx| {
+                                    view.submit_mfa(ticket_for_submit.clone(), window, cx);
+                                });
+                            }
+                        })
+                        .label("Login")
+                        .primary()
+                        .w_full();
+                    content_div = content_div.child(verify_button);
+                }
+
+                content_div.into_any_element()
+            }
             LoginScreen::Loading => div()
                 .flex()
                 .items_center()
@@ -362,16 +727,45 @@ impl Render for LoginView {
             _ => div().child(Label::new("Method not implemented")).into_any_element(),
         };
 
+        let loaded_sessions = list_all_sessions().expect("Can't list all sessions");
+
+        let list_session = loaded_sessions
+            .into_iter()
+            .map(|(session, _)| {
+                let this = cx.weak_entity();
+                let session_for_click = session.clone();
+
+                h_flex()
+                    .flex_row()
+                    .gap_5()
+                    .child(Label::new(session.email.clone()).secondary(format!("\n{}", session.user_id)))
+                    .child(
+                        Button::new(format!("switch_{}", session.user_id))
+                            .on_click(move |_, window, cx| {
+                                if let Some(view) = this.upgrade() {
+                                    view.update(cx, |view, cx| {
+                                        view.start_switch_pin(session_for_click.clone(), window, cx);
+                                    });
+                                }
+                            })
+                            .label("Switch")
+                            .secondary(),
+                    )
+            })
+            .collect::<Vec<_>>();
+
         let arch = div()
             .flex()
+            .flex_col()
             .items_center()
             .justify_center()
             .size_full()
             .bg(cx.theme().background)
+            .gap_5()
             .child(
                 h_flex()
                     .flex_col()
-                    .w(px(640.))
+                    .w(px(380.))
                     .h_auto()
                     .p_5()
                     .gap_2()
@@ -399,8 +793,21 @@ impl Render for LoginView {
                             ),
                     )
                     .child(content),
+            )
+            .child(
+                h_flex()
+                    .flex_col()
+                    .w(px(380.))
+                    .h_auto()
+                    .p_5()
+                    .gap_2()
+                    .bg(cx.theme().background)
+                    .border_1()
+                    .border_color(cx.theme().border)
+                    .rounded(cx.theme().radius)
+                    .children(list_session),
             );
 
-        body(arch, "Litecord - Discord alternative low RAM", cx)
+        body(arch, "Litecord - Login (Discord alternative low RAM)", cx)
     }
 }

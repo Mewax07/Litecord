@@ -1,4 +1,4 @@
-use gpui::{App, Div, ParentElement, Pixels, Refineable, StyleRefinement, Styled, div, px};
+use gpui::{App, Div, FontWeight, ParentElement, Pixels, Refineable, StyleRefinement, Styled, div, px};
 use serde::{Deserialize, Serialize};
 
 use crate::{ActiveTheme, TitleBar};
@@ -23,11 +23,21 @@ pub fn body(child: Div, title: &'static str, cx: &mut App) -> Div {
                     .w_full()
                     .pr_2()
                     .justify_between()
+                    .font_weight(FontWeight::SEMIBOLD)
                     .text_color(cx.theme().foreground)
                     .child(title),
             ),
         )
         .child(child)
+}
+
+macro_rules! font_weight {
+    ($fn:ident, $const:ident) => {
+        #[inline]
+        fn $fn(self) -> Self {
+            self.font_weight(gpui::FontWeight::$const)
+        }
+    };
 }
 
 #[cfg_attr(any(debug_assertions), gpui_macros::derive_inspector_reflection)]
@@ -51,6 +61,16 @@ pub trait StyledExt: Styled + Sized {
     fn focused_border(self, cx: &App) -> Self {
         self.border_1().border_color(cx.theme().ring)
     }
+
+    font_weight!(font_thin, THIN);
+    font_weight!(font_extralight, EXTRA_LIGHT);
+    font_weight!(font_light, LIGHT);
+    font_weight!(font_normal, NORMAL);
+    font_weight!(font_medium, MEDIUM);
+    font_weight!(font_semibold, SEMIBOLD);
+    font_weight!(font_bold, BOLD);
+    font_weight!(font_extrabold, EXTRA_BOLD);
+    font_weight!(font_black, BLACK);
 }
 
 impl<E: Styled> StyledExt for E {}
@@ -258,6 +278,11 @@ impl<T: Styled> StyleSized<T> for T {
             _ => self.text_base(),
         }
     }
+}
+
+pub trait Collapsible {
+    fn collapsed(self, collapsed: bool) -> Self;
+    fn is_collapsed(&self) -> bool;
 }
 
 #[cfg(test)]

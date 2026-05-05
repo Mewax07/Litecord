@@ -9,7 +9,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::session::crypto::{SALT_LEN, SessionKey};
 
-const APP_NAME: &str = "Litecord";
+const APP_NAME: &str = ".litecord";
 
 fn app_dir() -> Result<PathBuf> {
     let base = dirs::data_dir().context("Unable to locate the user data folder.")?;
@@ -102,6 +102,44 @@ impl SessionIndex {
     }
 }
 
+pub fn list_all_sessions() -> Result<Vec<(StoredSession, bool)>> {
+    let index = SessionIndex::load()?;
+
+    let sessions = index
+        .entries
+        .into_iter()
+        .map(|entry| {
+            let is_active = index.active.as_deref() == Some(&entry.user_id);
+
+            (
+                StoredSession {
+                    token: String::new(),
+                    user_id: entry.user_id,
+                    email: entry.email,
+                },
+                is_active,
+            )
+        })
+        .collect();
+
+    Ok(sessions)
+}
+
+pub fn get_active_session_info() -> Result<Option<StoredSession>> {
+    let index = SessionIndex::load()?;
+    Ok(index.active.and_then(|user_id| {
+        index
+            .entries
+            .iter()
+            .find(|e| e.user_id == user_id)
+            .map(|e| StoredSession {
+                token: String::new(),
+                user_id: e.user_id.clone(),
+                email: e.email.clone(),
+            })
+    }))
+}
+
 fn write_session_file(path: &Path, session: &StoredSession, pin: &str) -> Result<()> {
     let json = serde_json::to_vec(session)?;
     let (key, salt) = SessionKey::new_from_pin(pin)?;
@@ -147,19 +185,6 @@ pub fn load_session_by_id(user_id: &str, pin: &str) -> Result<Option<StoredSessi
         return Ok(None);
     }
     Ok(Some(read_session_file(&path, pin)?))
-}
-
-pub fn load_all_sessions(pin: &str) -> Result<Vec<StoredSession>> {
-    let index = SessionIndex::load()?;
-    let mut sessions = Vec::with_capacity(index.entries.len());
-
-    for entry in &index.entries {
-        if let Some(session) = load_session_by_id(&entry.user_id, pin)? {
-            sessions.push(session);
-        }
-    }
-
-    Ok(sessions)
 }
 
 pub fn switch_session(user_id: &str) -> Result<()> {

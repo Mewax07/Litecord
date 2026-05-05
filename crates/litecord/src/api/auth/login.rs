@@ -8,7 +8,7 @@ pub struct AuthSuccess {
     pub user_id: String,
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq)]
 pub enum MfaMethod {
     Totp,
     Sms,
@@ -70,6 +70,11 @@ struct MfaResponse {
 #[derive(Deserialize)]
 struct FingerprintResponse {
     fingerprint: String,
+}
+
+#[derive(Deserialize)]
+struct SmsSendResponse {
+    phone: String,
 }
 
 const LAST_VERSION: &str = "1.0.9234";
@@ -161,6 +166,44 @@ pub fn login(email: &str, password: &str) -> Result<(AuthResult, reqwest::blocki
     Ok((result, client, fingerprint))
 }
 
+pub fn send_sms_code(client: &reqwest::blocking::Client, fingerprint: &str, ticket: &str) -> Result<String, ApiError> {
+    #[derive(Serialize)]
+    struct SmsSendRequest {
+        ticket: String,
+    }
+
+    let url = discord_url("auth/mfa/sms/send");
+
+    let body = SmsSendRequest {
+        ticket: ticket.to_string(),
+    };
+    let body_json = serde_json::to_string(&body).unwrap_or_default();
+
+    let mut req = client.post(&url).json(&body);
+    if !fingerprint.is_empty() {
+        req = req.header("X-Fingerprint", fingerprint);
+    }
+
+    let resp = req.send().map_err(ApiError::Http)?;
+    let status = resp.status();
+
+    let text = resp.text().map_err(ApiError::Http)?;
+
+    if !status.is_success() {
+        let message = serde_json::from_str::<serde_json::Value>(&text)
+            .ok()
+            .and_then(|v| v["message"].as_str().map(str::to_owned))
+            .unwrap_or_else(|| text.clone());
+        return Err(ApiError::Discord {
+            status: status.as_u16(),
+            message,
+        });
+    }
+
+    let parsed: SmsSendResponse = serde_json::from_str(&text).map_err(ApiError::Parse)?;
+    Ok(parsed.phone)
+}
+
 pub fn send_mfa(
     client: &reqwest::blocking::Client,
     fingerprint: &str,
@@ -169,19 +212,38 @@ pub fn send_mfa(
     code: &str,
     mfa_type: &str,
 ) -> Result<AuthSuccess, ApiError> {
-    let response: MfaResponse = post_json(
-        client,
-        &format!("auth/mfa/{mfa_type}"),
-        &MfaRequest {
-            code: code.to_string(),
-            ticket: ticket.to_string(),
-            login_instance_id: login_instance_id.map(str::to_string),
-            login_source: None,
-            gift_code_sku_id: None,
-        },
-        Some(fingerprint),
-    )?;
+    let url = discord_url(&format!("auth/mfa/{mfa_type}"));
 
+    let body = MfaRequest {
+        code: code.to_string(),
+        ticket: ticket.to_string(),
+        login_instance_id: login_instance_id.map(str::to_string),
+        login_source: None,
+        gift_code_sku_id: None,
+    };
+    let body_json = serde_json::to_string(&body).unwrap_or_default();
+
+    let mut req = client.post(&url).json(&body);
+    if !fingerprint.is_empty() {
+        req = req.header("X-Fingerprint", fingerprint);
+    }
+
+    let resp = req.send().map_err(ApiError::Http)?;
+    let status = resp.status();
+    let text = resp.text().map_err(ApiError::Http)?;
+
+    if !status.is_success() {
+        let message = serde_json::from_str::<serde_json::Value>(&text)
+            .ok()
+            .and_then(|v| v["message"].as_str().map(str::to_owned))
+            .unwrap_or_else(|| text.clone());
+        return Err(ApiError::Discord {
+            status: status.as_u16(),
+            message,
+        });
+    }
+
+    let response: MfaResponse = serde_json::from_str(&text).map_err(ApiError::Parse)?;
     parse_mfa_response(response)
 }
 

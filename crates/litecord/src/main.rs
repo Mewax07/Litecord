@@ -1,4 +1,4 @@
-use gpui::{App, AppContext, Bounds, IntoElement, ParentElement, Styled, WindowBounds, WindowOptions, div, px, size};
+use gpui::{App, AppContext, Bounds, WindowBounds, WindowOptions, px, size};
 use litecord_assets::Assets;
 
 mod shell;
