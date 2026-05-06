@@ -20,6 +20,7 @@ pub enum AuthResult {
     Success(AuthSuccess),
     MfaRequired {
         ticket: String,
+        user_id: Option<String>,
         login_instance_id: Option<String>,
         methods: Vec<MfaMethod>,
     },
@@ -42,7 +43,6 @@ struct LoginRequest {
 struct LoginResponse {
     user_id: Option<String>,
     token: Option<String>,
-    //user_settings: Option<serde_json::Value>,
     required_actions: Option<Vec<String>>,
     ticket: Option<String>,
     login_instance_id: Option<String>,
@@ -50,6 +50,8 @@ struct LoginResponse {
     totp: Option<bool>,
     sms: Option<bool>,
     backup: Option<bool>,
+    captcha_key: Option<serde_json::Value>,
+    captcha_service: Option<String>,
 }
 
 #[derive(Serialize)]
@@ -77,19 +79,6 @@ struct SmsSendResponse {
     phone: String,
 }
 
-const LAST_VERSION: &str = "1.0.9234";
-const CHROME_VERSION: &str = "138.0.7204.251";
-const ELECTRON_VERSION: &str = "37.6.0";
-const APPLE_VERSION: &str = "537.36";
-
-fn build_ua() -> String {
-    format!(
-        "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/{APPLE_VERSION} \
-         (KHTML, like Gecko) discord/{LAST_VERSION} Chrome/{CHROME_VERSION} \
-         Electron/{ELECTRON_VERSION} Safari/{APPLE_VERSION}"
-    )
-}
-
 pub fn build_anon_client() -> Result<reqwest::blocking::Client, ApiError> {
     use reqwest::blocking::ClientBuilder;
     use reqwest::cookie::Jar;
@@ -97,6 +86,7 @@ pub fn build_anon_client() -> Result<reqwest::blocking::Client, ApiError> {
 
     ClientBuilder::new()
         .user_agent(build_ua())
+        .default_headers(default_headers())
         .cookie_provider(Arc::new(Jar::default()))
         .cookie_store(true)
         .build()
@@ -173,11 +163,9 @@ pub fn send_sms_code(client: &reqwest::blocking::Client, fingerprint: &str, tick
     }
 
     let url = discord_url("auth/mfa/sms/send");
-
     let body = SmsSendRequest {
         ticket: ticket.to_string(),
     };
-    let body_json = serde_json::to_string(&body).unwrap_or_default();
 
     let mut req = client.post(&url).json(&body);
     if !fingerprint.is_empty() {
@@ -186,7 +174,6 @@ pub fn send_sms_code(client: &reqwest::blocking::Client, fingerprint: &str, tick
 
     let resp = req.send().map_err(ApiError::Http)?;
     let status = resp.status();
-
     let text = resp.text().map_err(ApiError::Http)?;
 
     if !status.is_success() {
@@ -221,7 +208,6 @@ pub fn send_mfa(
         login_source: None,
         gift_code_sku_id: None,
     };
-    let body_json = serde_json::to_string(&body).unwrap_or_default();
 
     let mut req = client.post(&url).json(&body);
     if !fingerprint.is_empty() {
@@ -248,23 +234,34 @@ pub fn send_mfa(
 }
 
 fn parse_login_response(response: LoginResponse) -> Result<AuthResult, ApiError> {
+    if response.captcha_key.is_some() {
+        let service = response.captcha_service.as_deref().unwrap_or("hcaptcha");
+        return Err(ApiError::Discord {
+            status: 400,
+            message: format!(
+                "CAPTCHA required ({service}). \
+                 Litecord cannot solve CAPTCHAs automatically. \
+                 Try logging in from the official Discord client first, \
+                 then retry here."
+            ),
+        });
+    }
+
     if response.mfa == Some(true) {
         if let Some(ticket) = response.ticket {
             let mut methods = Vec::new();
             if response.totp == Some(true) {
                 methods.push(MfaMethod::Totp);
             }
-
             if response.sms == Some(true) {
                 methods.push(MfaMethod::Sms);
             }
-
             if response.backup == Some(true) {
                 methods.push(MfaMethod::Backup);
             }
-
             return Ok(AuthResult::MfaRequired {
                 ticket,
+                user_id: response.user_id,
                 login_instance_id: response.login_instance_id,
                 methods,
             });
@@ -298,7 +295,7 @@ fn parse_mfa_response(response: MfaResponse) -> Result<AuthSuccess, ApiError> {
         }),
         None => Err(ApiError::Discord {
             status: 200,
-            message: "MFA: missing token.".to_owned(),
+            message: "MFA response missing token.".to_owned(),
         }),
     }
 }

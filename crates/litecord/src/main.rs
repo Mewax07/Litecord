@@ -1,5 +1,5 @@
 use gpui::{App, AppContext, Bounds, WindowBounds, WindowOptions, px, size};
-use litecord_assets::Assets;
+use litecord_assets::{Assets, FontAssets};
 
 mod shell;
 mod view;
@@ -17,6 +17,7 @@ fn main() {
 
     app.run(move |cx: &mut App| {
         litecord_comp::init(cx);
+        FontAssets::load_all(cx);
         let has_session = has_active_session().unwrap_or(false);
 
         let window_options = WindowOptions {

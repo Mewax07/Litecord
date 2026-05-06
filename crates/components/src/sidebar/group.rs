@@ -51,7 +51,7 @@ impl<E: SidebarItem> SidebarItem for SidebarGroup<E> {
                 this.child(
                     h_flex()
                         .flex_shrink_0()
-                        .px_2()
+                        .px_1()
                         .rounded(cx.theme().radius)
                         .text_xs()
                         .text_color(cx.theme().sidebar_foreground.opacity(0.7))

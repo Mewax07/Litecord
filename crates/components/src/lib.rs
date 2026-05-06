@@ -11,6 +11,7 @@ pub mod collapsible;
 pub mod geometry;
 pub mod root;
 
+pub mod avatar;
 pub mod button;
 pub mod icon;
 pub mod input;
@@ -28,6 +29,7 @@ pub use theme::*;
 pub use geometry::*;
 pub use root::*;
 
+pub use avatar::*;
 pub use button::*;
 pub use icon::*;
 pub use input::*;

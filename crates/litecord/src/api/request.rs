@@ -1,3 +1,8 @@
+use std::{
+    fs,
+    time::{SystemTime, UNIX_EPOCH},
+};
+
 use reqwest::blocking::RequestBuilder;
 use serde::{Serialize, de::DeserializeOwned};
 
@@ -6,6 +11,8 @@ use crate::api::*;
 pub struct DiscordRequest {
     builder: RequestBuilder,
 }
+
+const DUMP_LOGS: bool = false;
 
 #[allow(unused)]
 impl DiscordRequest {
@@ -69,18 +76,48 @@ impl DiscordRequest {
         let status = response.status();
         let body = response.text()?;
 
+        let timestamp = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_millis();
+
+        if (DUMP_LOGS) {
+            let raw_path = format!("debug/debug_raw_{}.json", timestamp);
+            let _ = fs::write(&raw_path, &body);
+        }
+
         if !status.is_success() {
+            if (DUMP_LOGS) {
+                let err_path = format!("debug/debug_error_{}.json", timestamp);
+                let _ = fs::write(&err_path, &body);
+            }
+
             let message = serde_json::from_str::<serde_json::Value>(&body)
                 .ok()
                 .and_then(|v| v["message"].as_str().map(str::to_owned))
                 .unwrap_or_else(|| body.clone());
+
             return Err(ApiError::Discord {
                 status: status.as_u16(),
                 message,
             });
         }
 
-        serde_json::from_str(&body).map_err(ApiError::Parse)
+        match serde_json::from_str::<T>(&body) {
+            Ok(parsed) => Ok(parsed),
+            Err(e) => {
+                let parse_path = format!("debug/debug_parse_error_{}.txt", timestamp);
+
+                let debug_info = format!(
+                    "Error: {}\nLine: {}\nColumn: {}\n\nBody:\n{}",
+                    e,
+                    e.line(),
+                    e.column(),
+                    body
+                );
+
+                let _ = fs::write(&parse_path, debug_info);
+
+                Err(ApiError::Parse(e))
+            }
+        }
     }
 
     fn url(path: &str) -> String {

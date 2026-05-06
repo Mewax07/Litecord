@@ -17,6 +17,8 @@ pub fn v_flex() -> Div {
 pub fn body(child: Div, title: &'static str, cx: &mut App) -> Div {
     div()
         .size_full()
+        .flex()
+        .flex_col()
         .child(
             TitleBar::new().child(
                 h_flex()

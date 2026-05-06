@@ -54,7 +54,7 @@ impl SidebarItem for SidebarMenu {
         let id = id.into();
 
         v_flex()
-            .gap_2()
+            .gap_1()
             .refine_style(&self.style)
             .children(self.items.into_iter().enumerate().map(|(ix, item)| {
                 let id = SharedString::from(format!("{}-{}", id, ix));
@@ -73,6 +73,7 @@ impl Styled for SidebarMenu {
 pub struct SidebarMenuItem {
     icon: Option<Icon>,
     label: SharedString,
+    label_font_family: Option<SharedString>,
     handler: Rc<dyn Fn(&ClickEvent, &mut Window, &mut App)>,
     active: bool,
     default_open: bool,
@@ -80,6 +81,7 @@ pub struct SidebarMenuItem {
     collapsed: bool,
     click_to_toggle: bool,
     children: Vec<Self>,
+    prefix: Option<Rc<dyn Fn(&mut Window, &mut App) -> AnyElement + 'static>>,
     suffix: Option<Rc<dyn Fn(&mut Window, &mut App) -> AnyElement + 'static>>,
     disabled: bool,
 }
@@ -89,6 +91,7 @@ impl SidebarMenuItem {
         Self {
             icon: None,
             label: label.into(),
+            label_font_family: None,
             handler: Rc::new(|_, _, _| {}),
             active: false,
             collapsed: false,
@@ -96,9 +99,15 @@ impl SidebarMenuItem {
             click_to_open: false,
             click_to_toggle: false,
             children: Vec::new(),
+            prefix: None,
             suffix: None,
             disabled: false,
         }
+    }
+
+    pub fn label_font_family(mut self, family: impl Into<SharedString>) -> Self {
+        self.label_font_family = Some(family.into());
+        self
     }
 
     pub fn icon(mut self, icon: impl Into<Icon>) -> Self {
@@ -138,6 +147,15 @@ impl SidebarMenuItem {
 
     pub fn children(mut self, children: impl IntoIterator<Item = impl Into<Self>>) -> Self {
         self.children = children.into_iter().map(Into::into).collect();
+        self
+    }
+
+    pub fn prefix<F, E>(mut self, builder: F) -> Self
+    where
+        F: Fn(&mut Window, &mut App) -> E + 'static,
+        E: IntoElement,
+    {
+        self.prefix = Some(Rc::new(move |window, cx| builder(window, cx).into_any_element()));
         self
     }
 
@@ -201,7 +219,8 @@ impl SidebarItem for SidebarMenuItem {
                     .id("item")
                     .overflow_x_hidden()
                     .flex_shrink_0()
-                    .p_2()
+                    .py_1()
+                    .px_1()
                     .gap_x_2()
                     .rounded(cx.theme().radius)
                     .text_sm()
@@ -224,14 +243,25 @@ impl SidebarItem for SidebarMenuItem {
                         })
                     })
                     .when(!is_collapsed, |this| {
-                        this.h_7()
+                        this.h_8()
                             .child(
                                 h_flex()
                                     .flex_1()
                                     .gap_x_2()
                                     .justify_between()
                                     .overflow_x_hidden()
-                                    .child(h_flex().flex_1().overflow_x_hidden().child(self.label.clone()))
+                                    .when_some(self.prefix.clone(), |this, prefix| {
+                                        this.child(prefix(window, cx).into_any_element())
+                                    })
+                                    .child(
+                                        h_flex()
+                                            .flex_1()
+                                            .overflow_x_hidden()
+                                            .when_some(self.label_font_family.clone(), |this, family| {
+                                                this.font_family(family)
+                                            })
+                                            .child(self.label.clone()),
+                                    )
                                     .when_some(self.suffix.clone(), |this, suffix| {
                                         this.child(suffix(window, cx).into_any_element())
                                     }),

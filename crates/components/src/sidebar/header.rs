@@ -78,7 +78,7 @@ impl RenderOnce for SidebarHeader {
             .id("sidebar-header")
             .h_flex()
             .gap_2()
-            .p_2()
+            .p_1()
             .w_full()
             .justify_between()
             .rounded(cx.theme().radius)

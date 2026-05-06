@@ -3180,6 +3180,7 @@ dependencies = [
  "aes-gcm",
  "anyhow",
  "argon2",
+ "base64",
  "dirs",
  "gpui",
  "gpui_platform",
@@ -3189,6 +3190,7 @@ dependencies = [
  "schemars",
  "serde",
  "serde_json",
+ "serde_repr",
  "thiserror 2.0.18",
  "zeroize",
 ]

@@ -1,5 +1,5 @@
 use anyhow::anyhow;
-use gpui::{AssetSource, Result, SharedString};
+use gpui::{App, AssetSource, Result, SharedString};
 use rust_embed::{Embed, RustEmbed};
 use std::borrow::Cow;
 
@@ -15,6 +15,30 @@ impl ThemeAssets {
 
     pub fn get_theme(file_name: &str) -> Option<Vec<u8>> {
         Self::get(file_name).map(|f| f.data.into_owned())
+    }
+}
+
+#[derive(RustEmbed)]
+#[folder = "assets/fonts/"]
+#[include = "*.ttf"]
+#[include = "*.otf"]
+#[include = "*.woff"]
+#[include = "*.woff2"]
+pub struct FontAssets;
+
+impl FontAssets {
+    pub fn load_all(cx: &mut App) {
+        let font_data: Vec<Cow<'static, [u8]>> = Self::iter()
+            .filter_map(|name| Self::get(&name).map(|f| f.data))
+            .collect();
+
+        if font_data.is_empty() {
+            return;
+        }
+
+        if let Err(e) = cx.text_system().add_fonts(font_data) {
+            eprintln!("[fonts] failed to load embedded fonts: {e}");
+        }
     }
 }
 

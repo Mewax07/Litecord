@@ -38,21 +38,6 @@
                 "secondary.foreground": "#dcdcdc",
                 "secondary.hover.background": "#272727",
 
-                "selection.background": "#55a0fc",
-
-                "sidebar.background": "#fafafa",
-                "sidebar.foreground": "#171717",
-                "sidebar.border": "#e5e5e5",
-                "sidebar.accent.background": "#e5e5e5",
-                "sidebar.accent.foreground": "#171717",
-                "sidebar.primary.background": "#171717",
-                "sidebar.primary.foreground": "#fafafa",
-
-                "skeleton.background": "#f5f5f5",
-
-                "success.background": "#afb97a",
-                "success.foreground": "#ccd88c",
-
                 "tab.background": "#1e1e1e00",
                 "tab.active.background": "#141414",
                 "tab.active.foreground": "#dcdcdc",

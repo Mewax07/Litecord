@@ -17,6 +17,7 @@ enum LoginScreen {
     Credentials,
     Mfa {
         ticket: String,
+        user_id: Option<String>,
         methods: Vec<MfaMethod>,
         selected_method: MfaMethod,
         sms_phone: Option<String>,
@@ -189,29 +190,14 @@ impl LoginView {
     }
 
     fn send_sms(&mut self, _window: &mut Window, cx: &mut Context<Self>) {
-        eprintln!(
-            "[SMS] send_sms() called, screen={:?}",
-            std::mem::discriminant(&self.screen)
-        );
-
         let ticket = match &self.screen {
-            LoginScreen::Mfa { ticket, .. } => {
-                eprintln!("[SMS] ticket found: {ticket}");
-                ticket.clone()
-            }
-            _ => {
-                eprintln!("[SMS] ERROR: not on MFA screen, aborting");
-                return;
-            }
+            LoginScreen::Mfa { ticket, .. } => ticket.clone(),
+            _ => return,
         };
 
         let client = match self.anon_client.clone() {
-            Some(c) => {
-                eprintln!("[SMS] anon_client OK");
-                c
-            }
+            Some(c) => c,
             None => {
-                eprintln!("[SMS] ERROR: anon_client is None");
                 self.error = Some("No active login session.".into());
                 cx.notify();
                 return;
@@ -219,30 +205,15 @@ impl LoginView {
         };
 
         let fingerprint = self.fingerprint.clone().unwrap_or_default();
-        eprintln!("[SMS] fingerprint present={}", !fingerprint.is_empty());
-        eprintln!("[SMS] spawning background task...");
 
         cx.spawn(async move |view, cx| {
-            eprintln!("[SMS] background task started");
             let result = cx
                 .background_executor()
-                .spawn(async move {
-                    eprintln!(
-                        "[SMS] calling send_sms_code (ticket={ticket}, fp_len={})",
-                        fingerprint.len()
-                    );
-                    auth::send_sms_code(&client, &fingerprint, &ticket)
-                })
+                .spawn(async move { auth::send_sms_code(&client, &fingerprint, &ticket) })
                 .await;
-
-            eprintln!(
-                "[SMS] send_sms_code result: {:?}",
-                result.as_ref().map(|p| p.as_str()).map_err(|e| e.to_string())
-            );
 
             view.update(cx, |view, cx| match result {
                 Ok(phone) => {
-                    eprintln!("[SMS] success, phone={phone}");
                     if let LoginScreen::Mfa { sms_phone, .. } = &mut view.screen {
                         *sms_phone = Some(phone);
                     }
@@ -250,7 +221,6 @@ impl LoginView {
                     cx.notify();
                 }
                 Err(e) => {
-                    eprintln!("[SMS] error: {e}");
                     view.error = Some(e.to_string());
                     cx.notify();
                 }
@@ -262,12 +232,6 @@ impl LoginView {
 
     fn submit_mfa(&mut self, ticket: String, _window: &mut Window, cx: &mut Context<Self>) {
         let mfa_value = self.mfa_input_state.read(cx).value();
-
-        eprintln!("[MFA] submit_mfa called");
-        eprintln!("[MFA] code value = {:?}", mfa_value.as_ref());
-        eprintln!("[MFA] code len   = {}", mfa_value.len());
-        eprintln!("[MFA] code bytes = {:?}", mfa_value.as_bytes());
-        eprintln!("[MFA] ticket     = {ticket}");
 
         if mfa_value.is_empty() {
             self.error = Some("Please enter the MFA code.".into());
@@ -284,14 +248,20 @@ impl LoginView {
             _ => "totp".to_string(),
         };
 
-        let (methods_for_error, selected_for_error, sms_phone_for_error) = match &self.screen {
+        let (methods_for_error, selected_for_error, sms_phone_for_error, user_id_from_login) = match &self.screen {
             LoginScreen::Mfa {
                 methods,
                 selected_method,
                 sms_phone,
+                user_id,
                 ..
-            } => (methods.clone(), selected_method.clone(), sms_phone.clone()),
-            _ => (vec![], MfaMethod::Totp, None),
+            } => (
+                methods.clone(),
+                selected_method.clone(),
+                sms_phone.clone(),
+                user_id.clone(),
+            ),
+            _ => (vec![], MfaMethod::Totp, None, None),
         };
 
         let client = match self.anon_client.clone() {
@@ -312,6 +282,7 @@ impl LoginView {
         let fingerprint = self.fingerprint.clone().unwrap_or_default();
         let ticket_for_spawn = ticket.clone();
         let ticket_for_error = ticket.clone();
+        let user_id_for_error = user_id_from_login.clone();
 
         cx.spawn(async move |view, cx| {
             let result = cx
@@ -330,9 +301,16 @@ impl LoginView {
 
             view.update(cx, |view, cx| match result {
                 Ok(success) => {
+                    // Discord's MFA endpoint sometimes omits user_id in the response.
+                    // Fall back to the user_id received during the initial /auth/login call.
+                    let user_id = if success.user_id.is_empty() {
+                        user_id_from_login.unwrap_or_default()
+                    } else {
+                        success.user_id
+                    };
                     let session = StoredSession {
                         token: success.token,
-                        user_id: success.user_id,
+                        user_id,
                         email: email.clone(),
                     };
                     view.finish_login_auth(session, cx);
@@ -340,6 +318,7 @@ impl LoginView {
                 Err(error) => {
                     view.screen = LoginScreen::Mfa {
                         ticket: ticket_for_error,
+                        user_id: user_id_for_error,
                         methods: methods_for_error,
                         selected_method: selected_for_error,
                         sms_phone: sms_phone_for_error,
@@ -366,6 +345,7 @@ impl LoginView {
             }
             AuthResult::MfaRequired {
                 ticket,
+                user_id,
                 login_instance_id,
                 methods,
             } => {
@@ -379,6 +359,7 @@ impl LoginView {
                 };
                 self.screen = LoginScreen::Mfa {
                     ticket,
+                    user_id,
                     methods,
                     selected_method,
                     sms_phone: None,
@@ -389,7 +370,11 @@ impl LoginView {
                 self.screen = LoginScreen::IpAuth { login_instance_id };
                 cx.notify();
             }
-            AuthResult::RequiresAction { actions: _ } => {}
+            AuthResult::RequiresAction { actions } => {
+                self.screen = LoginScreen::Credentials;
+                self.error = Some(format!("Account action required before login: {}", actions.join(", ")));
+                cx.notify();
+            }
         }
     }
 
@@ -562,6 +547,7 @@ impl Render for LoginView {
             }
             LoginScreen::Mfa {
                 ticket,
+                user_id: _,
                 methods,
                 selected_method,
                 sms_phone,
@@ -625,8 +611,9 @@ impl Render for LoginView {
                                 .child(
                                     div()
                                         .text_sm()
+                                        .text_center()
                                         .text_color(cx.theme().secondary_foreground)
-                                        .child("Click below to receive a verification code by SMS."),
+                                        .child("Click the button below to receive a verification code by SMS."),
                                 )
                                 .child(
                                     Button::new("send_sms")
@@ -649,6 +636,7 @@ impl Render for LoginView {
                                 .child(
                                     div()
                                         .text_sm()
+                                        .text_center()
                                         .text_color(cx.theme().secondary_foreground)
                                         .child(phone_msg),
                                 )
@@ -657,7 +645,7 @@ impl Render for LoginView {
                                         .flex()
                                         .flex_col()
                                         .gap_1()
-                                        .child(Label::new("SMS code"))
+                                        .child(Label::new("SMS code").text_center())
                                         .child(mfa_input),
                                 );
                         }
@@ -668,7 +656,7 @@ impl Render for LoginView {
                     } else {
                         (
                             "Authentication code (TOTP)",
-                            "Open your authentication app and enter the code generated for your Discord account.",
+                            "Open your authenticator app and enter the 6-digit code.",
                         )
                     };
 
@@ -677,8 +665,8 @@ impl Render for LoginView {
                         .child(
                             div()
                                 .text_sm()
-                                .text_color(cx.theme().secondary_foreground)
                                 .text_center()
+                                .text_color(cx.theme().secondary_foreground)
                                 .child(description),
                         )
                         .child(
@@ -695,15 +683,17 @@ impl Render for LoginView {
                     content_div = content_div.child(
                         div()
                             .text_sm()
+                            .text_center()
                             .text_color(cx.theme().danger_active)
                             .child(SharedString::from(msg)),
                     );
                 }
 
                 if can_submit {
+                    let this_verify = this.clone();
                     let verify_button = Button::new("verify")
                         .on_click(move |_, window, cx| {
-                            if let Some(view) = this.upgrade() {
+                            if let Some(view) = this_verify.upgrade() {
                                 view.update(cx, |view, cx| {
                                     view.submit_mfa(ticket_for_submit.clone(), window, cx);
                                 });
@@ -715,6 +705,22 @@ impl Render for LoginView {
                     content_div = content_div.child(verify_button);
                 }
 
+                // Back button — always visible so the user can abort MFA
+                let back_button = Button::new("mfa_back")
+                    .on_click(move |_, _window, cx| {
+                        if let Some(view) = this.upgrade() {
+                            view.update(cx, |view, cx| {
+                                view.screen = LoginScreen::Credentials;
+                                view.error = None;
+                                cx.notify();
+                            });
+                        }
+                    })
+                    .label("Back")
+                    .secondary()
+                    .w_full();
+                content_div = content_div.child(back_button);
+
                 content_div.into_any_element()
             }
             LoginScreen::Loading => div()
@@ -724,7 +730,59 @@ impl Render for LoginView {
                 .py_8()
                 .child(div().child(Label::new("Connection...")))
                 .into_any_element(),
-            _ => div().child(Label::new("Method not implemented")).into_any_element(),
+            LoginScreen::IpAuth { login_instance_id: _ } => {
+                let this = cx.weak_entity();
+
+                let mut content_div = div()
+                    .flex()
+                    .flex_col()
+                    .gap_4()
+                    .child(
+                        div()
+                            .text_lg()
+                            .font_weight(FontWeight::BOLD)
+                            .text_color(cx.theme().accent_foreground)
+                            .child("New login location"),
+                    )
+                    .child(
+                        div()
+                            .text_sm()
+                            .text_color(cx.theme().secondary_foreground)
+                            .text_center()
+                            .child(
+                                "Discord has detected a login from a new location. \
+                                 Please check your email and click the verification link, \
+                                 then try logging in again.",
+                            ),
+                    );
+
+                if let Some(msg) = error {
+                    content_div = content_div.child(
+                        div()
+                            .text_sm()
+                            .text_color(cx.theme().danger_active)
+                            .child(SharedString::from(msg)),
+                    );
+                }
+
+                content_div
+                    .child(
+                        Button::new("ip_auth_retry")
+                            .on_click(move |_, _window, cx| {
+                                if let Some(view) = this.upgrade() {
+                                    view.update(cx, |view, cx| {
+                                        view.screen = LoginScreen::Credentials;
+                                        view.error = None;
+                                        cx.notify();
+                                    });
+                                }
+                            })
+                            .label("Try Again")
+                            .primary()
+                            .w_full(),
+                    )
+                    .into_any_element()
+            }
         };
 
         let loaded_sessions = list_all_sessions().expect("Can't list all sessions");

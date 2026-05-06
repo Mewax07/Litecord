@@ -364,8 +364,8 @@ impl<E: SidebarItem> RenderOnce for Sidebar<E> {
                     v_flex()
                         .id("inner")
                         .size_full()
-                        .px_3()
-                        .gap_y_3()
+                        .px_2()
+                        .gap_y_2()
                         .when(layout.icon_collapsed, |this| this.p_2())
                         .child(
                             list(list_state.clone(), {
