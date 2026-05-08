@@ -28,6 +28,8 @@ struct ChannelState {
     has_more: bool,
     loading: bool,
     scroll_handle: ScrollHandle,
+    /// Prevents scroll-to-top from re-triggering immediately after a load finishes.
+    load_cooldown_until: Option<Instant>,
 }
 
 impl Default for ChannelState {
@@ -37,6 +39,7 @@ impl Default for ChannelState {
             has_more: true,
             loading: false,
             scroll_handle: ScrollHandle::new(),
+            load_cooldown_until: None,
         }
     }
 }
@@ -177,6 +180,8 @@ impl MainView {
                             if let Some(oldest) = api_msgs.first() {
                                 state.oldest_id = Some(oldest.id.clone());
                             }
+                            // Prevent immediate re-trigger when the user is still near the top.
+                            state.load_cooldown_until = Some(Instant::now() + Duration::from_millis(1200));
 
                             let chat_msgs: Vec<ChatMessage> = api_msgs
                                 .into_iter()
@@ -428,6 +433,36 @@ impl MainView {
 
         if any_active {
             cx.notify();
+        }
+
+        // Auto-load older messages when the user scrolls near the top.
+        let load_channel: Option<String> = if let Screen::Chat(ref ch) = self.current_screen {
+            let channel_id = ch.id.as_str();
+            self.channel_state.get(channel_id).and_then(|state| {
+                if state.loading || !state.has_more || state.oldest_id.is_none() {
+                    return None;
+                }
+                let cooldown_ok = state
+                    .load_cooldown_until
+                    .map(|deadline| now >= deadline)
+                    .unwrap_or(true);
+                if !cooldown_ok {
+                    return None;
+                }
+                // GPUI scroll: y=0 at top, y=-max at bottom (negative when scrolled down).
+                // Only trigger within 80px of the top (offset close to 0 from below).
+                if state.scroll_handle.offset().y >= px(-80.) {
+                    Some(ch.id.clone())
+                } else {
+                    None
+                }
+            })
+        } else {
+            None
+        };
+
+        if let Some(channel_id) = load_channel {
+            self.load_history(channel_id, cx);
         }
     }
 
@@ -808,9 +843,6 @@ impl Render for MainView {
                     loading: ch_state.loading,
                 };
                 let scroll_handle = ch_state.scroll_handle.clone();
-                let channel_id_for_load = channel.id.clone();
-                let on_load_more =
-                    cx.listener(move |this, _, _, cx| this.load_history(channel_id_for_load.clone(), cx));
 
                 build_chat_content(
                     messages,
@@ -818,7 +850,6 @@ impl Render for MainView {
                     &typing_names,
                     history,
                     &scroll_handle,
-                    on_load_more,
                     msg_colors,
                     on_send,
                     cx,
@@ -844,7 +875,8 @@ impl Render for MainView {
             .flex()
             .items_stretch()
             .justify_center()
-            .h_full()
+            .flex_1() // fills remaining height inside body()'s flex_col after TitleBar
+            .min_h_0() // allows the flex child to shrink below content size
             .bg(cx.theme().background)
             .child(
                 Sidebar::new("sidebar")
@@ -860,8 +892,7 @@ impl Render for MainView {
             )
             .child(
                 v_flex()
-                    .h_full()
-                    .flex_1()
+                    .flex_1() // fills remaining horizontal space next to sidebar
                     .min_w_0()
                     .min_h_0()
                     .overflow_hidden()

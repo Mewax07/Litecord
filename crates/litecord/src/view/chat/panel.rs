@@ -51,7 +51,6 @@ pub fn build_chat_content(
     typing_names: &[String],
     history: HistoryProps,
     scroll_handle: &ScrollHandle,
-    on_load_more: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
     msg_colors: MessageColors,
     on_send: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
     cx: &mut App,
@@ -67,9 +66,7 @@ pub fn build_chat_content(
         }
         prev_day = Some(msg_day);
 
-        let is_continuation = ix > 0
-            && prev_day == Some(msg_day)
-            && msg.is_continuation_of(&messages[ix - 1]);
+        let is_continuation = ix > 0 && prev_day == Some(msg_day) && msg.is_continuation_of(&messages[ix - 1]);
         rendered.push(render_message(msg, ix, is_continuation, msg_colors));
     }
 
@@ -85,17 +82,8 @@ pub fn build_chat_content(
             )
             .into_any_element()
     } else if history.has_more {
-        h_flex()
-            .justify_center()
-            .py_2()
-            .child(
-                Button::new("load-more")
-                    .ghost()
-                    .compact()
-                    .label("↑ Charger les anciens messages")
-                    .on_click(on_load_more),
-            )
-            .into_any_element()
+        // Auto-trigger: nothing shown — scroll to top triggers the load in tick()
+        div().into_any_element()
     } else {
         h_flex()
             .justify_center()
