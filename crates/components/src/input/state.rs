@@ -101,7 +101,7 @@ pub(crate) fn init(cx: &mut App) {
         KeyBinding::new("alt-delete", DeleteToNextWordEnd, Some(CONTEXT)),
         #[cfg(not(target_os = "macos"))]
         KeyBinding::new("ctrl-delete", DeleteToNextWordEnd, Some(CONTEXT)),
-        KeyBinding::new("enter", Enter { secondary: false }, Some(CONTEXT)),
+        KeyBinding::new("enter", Enter { secondary: true }, Some(CONTEXT)),
         KeyBinding::new("shift-enter", Enter { secondary: false }, Some(CONTEXT)),
         KeyBinding::new("secondary-enter", Enter { secondary: true }, Some(CONTEXT)),
         KeyBinding::new("escape", Escape, Some(CONTEXT)),
@@ -767,13 +767,11 @@ impl InputState {
     }
 
     pub(super) fn enter(&mut self, action: &Enter, window: &mut Window, cx: &mut Context<Self>) {
-        if self.mode.is_multi_line() {
-            let indent = "".to_string();
-
-            let new_line_text = format!("\n{}", indent);
+        if self.mode.is_multi_line() && !action.secondary {
+            let new_line_text = "\n".to_string();
             self.replace_text_in_range_silent(None, &new_line_text, window, cx);
             self.pause_blink_cursor(cx);
-        } else {
+        } else if !self.mode.is_multi_line() {
             cx.propagate();
         }
 
@@ -1285,12 +1283,7 @@ impl InputState {
 
         if let Some(last_layout) = self.last_layout.as_ref() {
             if wrap_width_changed {
-                let wrap_width = if !self.soft_wrap {
-                    // None to disable wrapping (will use Pixels::MAX)
-                    None
-                } else {
-                    last_layout.wrap_width
-                };
+                let wrap_width = if !self.soft_wrap { None } else { last_layout.wrap_width };
 
                 self.display_map.on_layout_changed(wrap_width, cx);
                 self.mode.update_auto_grow(&self.display_map);

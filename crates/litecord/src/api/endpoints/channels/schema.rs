@@ -1,4 +1,4 @@
-use crate::api::{CDN, DiscordUser, default_false};
+use crate::api::{CDN, PartialDiscordUser, default_false};
 use serde::Deserialize;
 use serde_repr::Deserialize_repr;
 
@@ -22,7 +22,7 @@ pub struct DmChannel {
     // bitrate: Option<> [REASON: Not today]
     // user_limit: Option<> [REASON: Not today]
     // rate_limit_per_user: Option<> [REASON: Not today]
-    pub recipients: Option<Vec<DiscordUser>>,
+    pub recipients: Option<Vec<PartialDiscordUser>>,
     // recipient_flags: Option<> [REASON: Not today]
     pub icon: Option<String>,
     // other... Not today

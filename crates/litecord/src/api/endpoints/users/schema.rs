@@ -13,10 +13,10 @@ pub struct DiscordUser {
     pub avatar_decoration_data: Option<DiscordAvatarDecoration>,
     // pub collectibles: Option<> [REASON: Not today]
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub display_name_styles: Option<DiscordDisplayNameStyleStructure>,
+    pub display_name_styles: Option<DiscordDisplayNameStyle>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub primary_guild: Option<DiscordPrimaryGuild>,
-    pub linked_users: Option<Vec<DiscordLinkedUser>>,
+    pub linked_users: Vec<DiscordLinkedUser>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub bot: Option<bool>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -24,10 +24,10 @@ pub struct DiscordUser {
     pub mfa_enabled: Option<bool>,
     #[serde(default = "default_false")]
     pub nsfw_allowed: bool,
-    pub age_verification_status: Option<u8>,
+    pub age_verification_status: u8,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub pronouns: Option<String>,
-    pub bio: Option<String>,
+    pub bio: String,
     // other... Not today
 }
 
@@ -44,22 +44,57 @@ impl DiscordUser {
 
     pub fn age_verification_status(&self) -> String {
         match self.age_verification_status {
-            Some(1_u8) => {
+            1_u8 => {
                 format!("Unverified")
             }
-            Some(2_u8) => {
+            2_u8 => {
                 format!("Verified Teen")
             }
-            Some(3_u8) => {
+            3_u8 => {
                 format!("Verified Adult")
             }
-            Some(4_u8) => {
+            4_u8 => {
                 format!("Inferred Adult")
             }
             _ => {
                 format!("Unknown result")
             }
         }
+    }
+}
+
+/// Schema model of https://docs.discord.food/resources/user#partial-user-structure
+#[derive(Debug, Clone, Deserialize)]
+pub struct PartialDiscordUser {
+    pub id: String,
+    pub username: String,
+    pub discriminator: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub global_name: Option<String>,
+    pub avatar: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub avatar_decoration_data: Option<DiscordAvatarDecoration>,
+    // pub collectibles: Option<> [REASON: Not today]
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub display_name_styles: Option<DiscordDisplayNameStyle>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub primary_guild: Option<DiscordPrimaryGuild>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub bot: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub system: Option<bool>,
+    // other... Not today
+}
+
+impl PartialDiscordUser {
+    pub fn display_name(&self) -> &str {
+        self.global_name.as_deref().unwrap_or(&self.username)
+    }
+
+    pub fn avatar_url(&self, size: u32) -> Option<String> {
+        self.avatar
+            .as_ref()
+            .map(|hash| format!("{CDN}/avatars/{}/{hash}.png?size={size}", self.id))
     }
 }
 
@@ -79,13 +114,13 @@ impl DiscordAvatarDecoration {
 
 /// Schema model of https://docs.discord.food/resources/user#display-name-style-structure
 #[derive(Debug, Clone, Deserialize)]
-pub struct DiscordDisplayNameStyleStructure {
+pub struct DiscordDisplayNameStyle {
     pub font_id: u8,
     pub effect_id: u8,
     pub colors: Vec<u32>,
 }
 
-impl DiscordDisplayNameStyleStructure {
+impl DiscordDisplayNameStyle {
     pub fn get_font_name_by_id(id: u8) -> String {
         match id {
             1_u8 => {

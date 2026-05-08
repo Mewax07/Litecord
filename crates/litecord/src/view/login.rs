@@ -301,8 +301,6 @@ impl LoginView {
 
             view.update(cx, |view, cx| match result {
                 Ok(success) => {
-                    // Discord's MFA endpoint sometimes omits user_id in the response.
-                    // Fall back to the user_id received during the initial /auth/login call.
                     let user_id = if success.user_id.is_empty() {
                         user_id_from_login.unwrap_or_default()
                     } else {
@@ -378,7 +376,6 @@ impl LoginView {
         }
     }
 
-    /// Called after a fresh credential/MFA login. Saves the session to disk then emits Authenticated.
     fn finish_login_auth(&mut self, session: StoredSession, cx: &mut Context<Self>) {
         let pin = self.pin_input_state.read(cx).value().to_string();
 
@@ -705,7 +702,6 @@ impl Render for LoginView {
                     content_div = content_div.child(verify_button);
                 }
 
-                // Back button — always visible so the user can abort MFA
                 let back_button = Button::new("mfa_back")
                     .on_click(move |_, _window, cx| {
                         if let Some(view) = this.upgrade() {

@@ -5,11 +5,11 @@ use reqwest::cookie::Jar;
 use reqwest::header::{HeaderMap, HeaderValue};
 use std::sync::Arc;
 
-const LAST_VERSION: &str = "1.0.9234";
-const CHROME_VERSION: &str = "138.0.7204.251";
-const ELECTRON_VERSION: &str = "37.6.0";
-const APPLE_VERSION: &str = "537.36";
-const CLIENT_BUILD_NUMBER: u32 = 396858;
+pub const LAST_VERSION: &str = "1.0.9234";
+pub const CHROME_VERSION: &str = "138.0.7204.251";
+pub const ELECTRON_VERSION: &str = "37.6.0";
+pub const APPLE_VERSION: &str = "537.36";
+pub const CLIENT_BUILD_NUMBER: u32 = 396858;
 
 pub const API_VERSION: u8 = 9;
 pub const DISCORD_API: &str = "https://discord.com/api";

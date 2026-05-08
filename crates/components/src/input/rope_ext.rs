@@ -7,7 +7,6 @@ use sum_tree::Bias;
 pub use tree_sitter::{InputEdit, Point};
 
 #[cfg(target_family = "wasm")]
-/// Stub type for tree-sitter Point on WASM (tree-sitter not available).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct Point {
     pub row: usize,
@@ -22,7 +21,6 @@ impl Point {
 }
 
 #[cfg(target_family = "wasm")]
-/// Stub type for tree-sitter InputEdit on WASM (tree-sitter not available).
 #[derive(Debug, Clone, Copy)]
 pub struct InputEdit {
     pub start_byte: usize,

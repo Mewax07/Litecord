@@ -106,12 +106,10 @@ impl Label {
                 let full_text_lower = full_text.to_lowercase();
 
                 if matched.is_prefix() {
-                    // For prefix matching, only check if the text starts with the search term
                     if full_text_lower.starts_with(&search_lower) {
                         ranges.push(0..matched_str.len());
                     }
                 } else {
-                    // For full matching, find all occurrences
                     let mut search_start = 0;
                     while let Some(pos) = full_text_lower[search_start..].find(&search_lower) {
                         let match_start = search_start + pos;

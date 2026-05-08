@@ -1,3 +1,4 @@
+mod chat;
 pub mod fallback;
 pub mod login;
 pub mod main;

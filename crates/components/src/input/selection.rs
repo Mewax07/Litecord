@@ -8,37 +8,21 @@ use crate::{InputState, RopeExt as _};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum CharType {
-    /// a-z, A-Z, 0-9, _
     Word,
-    /// '\t', ' ', '\u{00A0}' etc.
     Whitespace,
-    /// \n, \r
     Newline,
-    /// . , ; : ( ) [ ] { } ... or CJK characters: `汉`, `🎉` etc.
     Other,
 }
 
 fn is_word_char(c: char) -> bool {
-    matches!(c, '_' ) ||
-    // ASCII alphanumeric characters, for English, numbers: `Hello123`, etc.
-    c.is_ascii_alphanumeric() ||
-    // Latin script in Unicode for French, German, Spanish, etc.
-    // Latin-1 Supplement
-    // https://en.wikipedia.org/wiki/Latin-1_Supplement
-    matches!(c, '\u{00C0}'..='\u{00FF}') ||
-    // Latin Extended-A
-    // https://en.wikipedia.org/wiki/Latin_Extended-A
-    matches!(c, '\u{0100}'..='\u{017F}') ||
-    // Latin Extended-B
-    // https://en.wikipedia.org/wiki/Latin_Extended-B
-    matches!(c, '\u{0180}'..='\u{024F}') ||
-    // Cyrillic for Russian, Ukrainian, etc.
-    // https://en.wikipedia.org/wiki/Cyrillic_script_in_Unicode
-    matches!(c, '\u{0400}'..='\u{04FF}') ||
-
-    // Vietnamese (https://vietunicode.sourceforge.net/charset/)
-    matches!(c, '\u{1E00}'..='\u{1EFF}') || // Latin Extended Additional
-    matches!(c, '\u{0300}'..='\u{036F}') // Combining Diacritical Marks
+    matches!(c, '_')
+        || c.is_ascii_alphanumeric()
+        || matches!(c, '\u{00C0}'..='\u{00FF}')
+        || matches!(c, '\u{0100}'..='\u{017F}')
+        || matches!(c, '\u{0180}'..='\u{024F}')
+        || matches!(c, '\u{0400}'..='\u{04FF}')
+        || matches!(c, '\u{1E00}'..='\u{1EFF}')
+        || matches!(c, '\u{0300}'..='\u{036F}')
 }
 
 impl From<char> for CharType {

@@ -1,6 +1,6 @@
 use gpui::{
-    AnyView, App, Context, Entity, InteractiveElement, IntoElement, KeyBinding, ParentElement, Render, StyleRefinement,
-    Styled, WeakFocusHandle, Window, actions, div,
+    AnyView, App, Context, Entity, FocusHandle, InteractiveElement, IntoElement, KeyBinding, ParentElement, Render,
+    StyleRefinement, Styled, WeakFocusHandle, Window, actions, div,
 };
 
 use crate::{ActiveTheme as _, InputState, StyledExt as _};
@@ -18,7 +18,6 @@ pub struct Root {
     style: StyleRefinement,
     view: AnyView,
     pub(super) focused_input: Option<Entity<InputState>>,
-    pending_focus_restore: Option<WeakFocusHandle>,
 }
 
 impl Root {
@@ -27,7 +26,6 @@ impl Root {
             style: StyleRefinement::default(),
             view: view.into(),
             focused_input: None,
-            pending_focus_restore: None,
         }
     }
 

@@ -1,6 +1,7 @@
 use gpui::{App, AppContext, Bounds, WindowBounds, WindowOptions, px, size};
 use litecord_assets::{Assets, FontAssets};
 
+mod gateway;
 mod shell;
 mod view;
 
